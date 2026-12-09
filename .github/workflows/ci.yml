@@ -1,0 +1,25 @@
+name: Module CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate module
+        run: |
+          python3 -m unittest discover -s tests -v
+          bash -n tests/emulator-smoke.sh
+      - name: Package experimental module
+        run: |
+          mkdir -p dist
+          (cd module && zip -r ../dist/GalaxyWatch-MediaCrashFix-experimental.zip .)
+          unzip -t dist/GalaxyWatch-MediaCrashFix-experimental.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only-module
+          path: dist/*.zip
