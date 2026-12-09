@@ -55,12 +55,11 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           BASE=https://github.com/ejfkdev/avdroot/releases/download/v0.1.1
-          curl -fLsS --retry 2 "$BASE/avdroot_linux_amd64.tar.gz" -o avdroot_linux_amd64.tar.gz
-          curl -fLsS --retry 2 "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt --ignore-missing
-          tar -xzf avdroot_linux_amd64.tar.gz
+          curl -fLsS --retry 2 "$BASE/avdroot_linux_amd64" -o avdroot_linux_amd64
+          printf '%s  %s\n' b101fe8ae9e99c82191a3327215b155b49b9ab94ea7bebf4b602ac76a6893627 avdroot_linux_amd64 | sha256sum --check --strict
           chmod +x avdroot_linux_amd64
           curl -fLsS --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk -o Magisk.apk
+          printf '%s  %s\n' 89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7 Magisk.apk | sha256sum --check --strict
       - name: Start and root disposable AVD
         run: |
           set -euo pipefail
