@@ -1,0 +1,10 @@
+*.apk
+*.apks
+*.aab
+*.zip
+*.img
+*.log
+watch-package.txt
+android-permissions.txt
+dist/
+__pycache__/
