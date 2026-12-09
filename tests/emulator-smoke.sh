@@ -9,14 +9,22 @@ PKG=com.samsung.wearable.watchuniteplugin
 MOD=galaxywatch_media_crash_fix
 root() { adb shell su -c "$1"; }
 boot() {
+  local old current
+  old="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
   adb reboot
-  timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" | grep -qx 1; do sleep 5; done'
+  for i in $(seq 1 60); do
+    current="$(adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r' || true)"
+    if [[ -n "$current" && "$current" != "$old" ]] && adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then return 0; fi
+    sleep 5
+  done
+  echo 'Boot timed out' >&2; return 1
 }
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || { echo "Not an emulator"; exit 1; }
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 37 ]]
 root "id" | grep -q 'uid=0'
 adb install -r "$APK"
 BEFORE="$(adb shell dumpsys package "$PKG" | grep -m1 'userId=\|appId=' | tr -d '\r')"
+[[ -n "$BEFORE" ]]
 root "test ! -e /data/adb/modules/$MOD"
 root "touch /data/user/0/$PKG/.magisk-smoke-test"
 adb push "$ZIP" /data/local/tmp/galaxywatch-fix.zip
