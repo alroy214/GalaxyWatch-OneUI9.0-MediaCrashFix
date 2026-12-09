@@ -1,0 +1,6 @@
+id=galaxywatch_media_crash_fix
+name=Galaxy Watch OneUI 9.0 Media Crash Fix
+version=0.1.0-experimental
+versionCode=1
+author=alroy214
+description=Experimental systemless Bluetooth permission fix for Watch Manager. Emulator validation required before Pixel installation.
