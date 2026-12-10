@@ -8,6 +8,21 @@ ZIP="${2:?Path to experimental module ZIP}"
 PKG=com.samsung.wearable.watchuniteplugin
 MOD=galaxywatch_media_crash_fix
 root() { adb shell su -c "$1"; }
+read_fixture_package() {
+  local dump=""
+  for attempt in $(seq 1 15); do
+    if dump="$(timeout 4 adb shell dumpsys package "$PKG" 2>&1)" &&
+       grep -Fq "Package [$PKG]" <<< "$dump"; then
+      printf '%s\n' "$dump"
+      return 0
+    fi
+    sleep 2
+  done
+  printf 'Package service did not return the installed fixture after boot. Last dump:\n%s\n' "$dump" >&2
+  timeout 8 adb shell service check package >&2 || true
+  timeout 8 adb logcat -d -b crash -t 50 >&2 || true
+  return 1
+}
 boot() {
   local old current
   old="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
@@ -49,7 +64,7 @@ root "magisk --install-module /data/local/tmp/galaxywatch-fix.zip"
 for i in 1 2 3; do
   boot
   adb shell getenforce | grep -q Enforcing
-  DUMP="$(adb shell dumpsys package "$PKG")"
+  DUMP="$(read_fixture_package)"
   grep -q 'android.permission.BLUETOOTH_PRIVILEGED: granted=true' <<< "$DUMP"
   grep -q 'PRIVILEGED' <<< "$(grep -A 5 'privateFlags=' <<< "$DUMP")"
   root "test -f $DATA_DIR/.magisk-smoke-test"
@@ -59,8 +74,9 @@ adb install --no-incremental --user "$USER_ID" -r "$APK"
 adb shell pm path --user "$USER_ID" "$PKG" | grep -q '^package:/data/app/'
 root "touch /data/adb/modules/$MOD/disable"
 boot
+DUMP="$(read_fixture_package)"
 adb shell pm path --user "$USER_ID" "$PKG" | grep -q '^package:/data/app/'
-AFTER="$(adb shell dumpsys package "$PKG" | grep -m1 'userId=\|appId=' | tr -d '\r')"
+AFTER="$(grep -m1 'userId=\|appId=' <<< "$DUMP" | tr -d '\r')"
 [[ "$BEFORE" == "$AFTER" ]]
 root "test -f $DATA_DIR/.magisk-smoke-test"
 root "rm $DATA_DIR/.magisk-smoke-test"
