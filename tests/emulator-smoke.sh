@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Requires a disposable API 37 emulator with Magisk and the original Watch Manager APK.
+# Requires a disposable API 37 emulator with Magisk and a synthetic fixture or the original Watch Manager APK.
 # This script intentionally refuses physical devices. Take an emulator snapshot first.
 set -euo pipefail
 : "${ANDROID_SERIAL:?Set ANDROID_SERIAL to the disposable emulator serial}"
@@ -22,11 +22,28 @@ boot() {
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || { echo "Not an emulator"; exit 1; }
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 37 ]]
 root "id" | grep -q 'uid=0'
-adb install -r "$APK"
+USER_ID="$(adb shell am get-current-user | tr -d '\r')"
+[[ "$USER_ID" =~ ^[0-9]+$ ]]
+echo "Testing Android user $USER_ID"
+adb install --no-incremental --user "$USER_ID" -r "$APK"
+adb shell pm path --user "$USER_ID" "$PKG"
+adb shell dumpsys package "$PKG" | grep -E 'dataDir=|User [0-9]+:|appId=|userId=' || true
 BEFORE="$(adb shell dumpsys package "$PKG" | grep -m1 'userId=\|appId=' | tr -d '\r')"
 [[ -n "$BEFORE" ]]
 root "test ! -e /data/adb/modules/$MOD"
-root "touch /data/user/0/$PKG/.magisk-smoke-test"
+# Use device-encrypted app data; it must already exist, never create a fake app directory.
+DATA_DIR="/data/user_de/$USER_ID/$PKG"
+for attempt in $(seq 1 30); do
+  if root "test -d $DATA_DIR"; then break; fi
+  sleep 2
+done
+if ! root "test -d $DATA_DIR"; then
+  root "ls -ld /data/user/$USER_ID/$PKG /data/user_de/$USER_ID/$PKG" || true
+  adb shell dumpsys user
+  echo "App data directory was not provisioned" >&2
+  exit 1
+fi
+root "touch $DATA_DIR/.magisk-smoke-test"
 adb push "$ZIP" /data/local/tmp/galaxywatch-fix.zip
 root "magisk --install-module /data/local/tmp/galaxywatch-fix.zip"
 for i in 1 2 3; do
@@ -35,18 +52,18 @@ for i in 1 2 3; do
   DUMP="$(adb shell dumpsys package "$PKG")"
   grep -q 'android.permission.BLUETOOTH_PRIVILEGED: granted=true' <<< "$DUMP"
   grep -q 'PRIVILEGED' <<< "$(grep -A 5 'privateFlags=' <<< "$DUMP")"
-  root "test -f /data/user/0/$PKG/.magisk-smoke-test"
+  root "test -f $DATA_DIR/.magisk-smoke-test"
 done
 # Try to restore an ordinary installed copy before disabling the overlay.
-adb install -r "$APK"
-adb shell pm path "$PKG" | grep -q '^package:/data/app/'
+adb install --no-incremental --user "$USER_ID" -r "$APK"
+adb shell pm path --user "$USER_ID" "$PKG" | grep -q '^package:/data/app/'
 root "touch /data/adb/modules/$MOD/disable"
 boot
-adb shell pm path "$PKG" | grep -q '^package:/data/app/'
+adb shell pm path --user "$USER_ID" "$PKG" | grep -q '^package:/data/app/'
 AFTER="$(adb shell dumpsys package "$PKG" | grep -m1 'userId=\|appId=' | tr -d '\r')"
 [[ "$BEFORE" == "$AFTER" ]]
-root "test -f /data/user/0/$PKG/.magisk-smoke-test"
-root "rm /data/user/0/$PKG/.magisk-smoke-test"
+root "test -f $DATA_DIR/.magisk-smoke-test"
+root "rm $DATA_DIR/.magisk-smoke-test"
 root "touch /data/adb/modules/$MOD/remove"
 boot
 echo "Emulator smoke test passed."
