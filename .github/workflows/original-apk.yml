@@ -94,6 +94,17 @@ jobs:
           test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt")" = 1
           "$BT/aapt2" dump badging "$RUNNER_TEMP/original.apk" > "$RUNNER_TEMP/original-badging.txt"
           grep -E "^package: name='com.samsung.wearable.watchuniteplugin' versionCode='126103051'" "$RUNNER_TEMP/original-badging.txt"
+      - name: Obtain and verify signed newer Watch Manager
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          curl --fail --location --retry 2 --max-time 180 'https://d.apkpure.net/b/APK/com.samsung.wearable.watchuniteplugin?versionCode=126111051' -o "$RUNNER_TEMP/upgrade.apk"
+          sha256sum "$RUNNER_TEMP/upgrade.apk" | tee "$RUNNER_TEMP/upgrade-sha256.txt"
+          "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/upgrade.apk" > "$RUNNER_TEMP/upgrade-cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42' "$RUNNER_TEMP/upgrade-cert.txt"
+          test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/upgrade-cert.txt")" = 1
+          "$BT/aapt2" dump badging "$RUNNER_TEMP/upgrade.apk" > "$RUNNER_TEMP/upgrade-badging.txt"
+          grep -E "^package: name='com.samsung.wearable.watchuniteplugin' versionCode='126111051'" "$RUNNER_TEMP/upgrade-badging.txt"
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
@@ -158,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd module && zip -r "$RUNNER_TEMP/module.zip" .)
-          bash tests/emulator-smoke.sh "$RUNNER_TEMP/original.apk" "$RUNNER_TEMP/module.zip"
+          bash tests/emulator-smoke.sh "$RUNNER_TEMP/original.apk" "$RUNNER_TEMP/module.zip" "$RUNNER_TEMP/upgrade.apk" 126111051
       - name: Collect emulator diagnostics
         if: always()
         run: |
@@ -173,3 +184,6 @@ jobs:
             ${{ runner.temp }}/cert.txt
             ${{ runner.temp }}/original-sha256.txt
             ${{ runner.temp }}/original-badging.txt
+            ${{ runner.temp }}/upgrade-sha256.txt
+            ${{ runner.temp }}/upgrade-cert.txt
+            ${{ runner.temp }}/upgrade-badging.txt
