@@ -8,6 +8,19 @@ ZIP="${2:?Path to experimental module ZIP}"
 PKG=com.samsung.wearable.watchuniteplugin
 MOD=galaxywatch_media_crash_fix
 root() { adb shell su -c "$1"; }
+TARGET=android.permission.BLUETOOTH_PRIVILEGED
+permission_granted() { grep -Eq "^[[:space:]]*$1: granted=true([,[:space:]]|$)" <<< "$2"; }
+stable_framework() {
+  local sf ss
+  sf="$(adb shell pidof surfaceflinger | tr -d '\r')"; ss="$(adb shell pidof system_server | tr -d '\r')"
+  [[ -n "$sf" && -n "$ss" ]]
+  for attempt in 1 2 3; do
+    sleep 5
+    [[ "$(adb shell pidof surfaceflinger | tr -d '\r')" == "$sf" ]]
+    [[ "$(adb shell pidof system_server | tr -d '\r')" == "$ss" ]]
+    adb shell pm path android | grep -q '^package:'
+  done
+}
 boot() {
   local old current
   old="$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
@@ -30,6 +43,8 @@ adb shell pm path --user "$USER_ID" "$PKG"
 adb shell dumpsys package "$PKG" | grep -E 'dataDir=|User [0-9]+:|appId=|userId=' || true
 BEFORE="$(adb shell dumpsys package "$PKG" | grep -m1 'userId=\|appId=' | tr -d '\r')"
 [[ -n "$BEFORE" ]]
+BASE_DUMP="$(adb shell dumpsys package "$PKG")"
+if permission_granted "$TARGET" "$BASE_DUMP"; then echo "Target permission already granted at baseline"; exit 1; fi
 root "test ! -e /data/adb/modules/$MOD"
 # Use device-encrypted app data; it must already exist, never create a fake app directory.
 DATA_DIR="/data/user_de/$USER_ID/$PKG"
@@ -43,16 +58,35 @@ if ! root "test -d $DATA_DIR"; then
   echo "App data directory was not provisioned" >&2
   exit 1
 fi
-root "touch $DATA_DIR/.magisk-smoke-test"
+CE_DIR="/data/user/$USER_ID/$PKG"
+root "test -d $CE_DIR"
+MARKER="watchfix-data-integrity-$(date +%s)"
+root "echo $MARKER > $DATA_DIR/.magisk-smoke-test; echo $MARKER > $CE_DIR/.magisk-smoke-test"
+check_data() {
+  [[ "$(root "cat $DATA_DIR/.magisk-smoke-test" | tr -d '\r')" == "$MARKER" ]]
+  [[ "$(root "cat $CE_DIR/.magisk-smoke-test" | tr -d '\r')" == "$MARKER" ]]
+}
+check_data
 adb push "$ZIP" /data/local/tmp/galaxywatch-fix.zip
 root "magisk --install-module /data/local/tmp/galaxywatch-fix.zip"
 for i in 1 2 3; do
+  echo "Checking module boot $i/3"
   boot
+  stable_framework
   adb shell getenforce | grep -q Enforcing
   DUMP="$(adb shell dumpsys package "$PKG")"
-  grep -q 'android.permission.BLUETOOTH_PRIVILEGED: granted=true' <<< "$DUMP"
+  permission_granted "$TARGET" "$DUMP"
+  [[ "$(adb shell getprop ro.control_privapp_permissions | tr -d '\r')" == enforce ]]
+  XML="$(root "cat /system/etc/permissions/privapp-galaxywatch-media-fix.xml")"
+  DENIED="$(sed -n 's/.*<deny-permission name="\([^"]*\)".*/\1/p' <<< "$XML")"
+  [[ -n "$DENIED" ]]
+  while IFS= read -r p; do
+    if permission_granted "$p" "$DUMP" && ! permission_granted "$p" "$BASE_DUMP"; then
+      echo "Unexpected newly granted permission: $p"; exit 1
+    fi
+  done <<< "$DENIED"
   grep -q 'PRIVILEGED' <<< "$(grep -A 5 'privateFlags=' <<< "$DUMP")"
-  root "test -f $DATA_DIR/.magisk-smoke-test"
+  check_data
 done
 # Try to restore an ordinary installed copy before disabling the overlay.
 adb install --no-incremental --user "$USER_ID" -r "$APK"
@@ -62,8 +96,14 @@ boot
 adb shell pm path --user "$USER_ID" "$PKG" | grep -q '^package:/data/app/'
 AFTER="$(adb shell dumpsys package "$PKG" | grep -m1 'userId=\|appId=' | tr -d '\r')"
 [[ "$BEFORE" == "$AFTER" ]]
-root "test -f $DATA_DIR/.magisk-smoke-test"
-root "rm $DATA_DIR/.magisk-smoke-test"
+check_data
 root "touch /data/adb/modules/$MOD/remove"
 boot
+stable_framework
+adb shell pm path --user "$USER_ID" "$PKG" | grep -q '^package:/data/app/'
+FINAL_DUMP="$(adb shell dumpsys package "$PKG")"
+if permission_granted "$TARGET" "$FINAL_DUMP"; then echo "Privilege unexpectedly retained after removal"; exit 1; fi
+check_data
+root "test ! -e /data/adb/modules/$MOD"
+root "rm $DATA_DIR/.magisk-smoke-test $CE_DIR/.magisk-smoke-test"
 echo "Emulator smoke test passed."
