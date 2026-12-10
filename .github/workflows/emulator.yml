@@ -13,12 +13,23 @@ concurrency:
   cancel-in-progress: true
 jobs:
   boot-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Verify SDK tools
+        run: |
+          command -v sdkmanager
+          command -v avdmanager
+          command -v adb
+          sdkmanager --version
       - name: Enable KVM
         run: |
           sudo chmod a+rw /dev/kvm
@@ -30,7 +41,11 @@ jobs:
           sdkmanager --list > "$RUNNER_TEMP/sdk-list.txt"
           IMAGE="$(awk -F '|' '$1 ~ /^[[:space:]]*system-images;android-37(\.0)?;google_apis(_ps16k)?;x86_64[[:space:]]*$/ {gsub(/[[:space:]]/,"",$1); print $1; exit}' "$RUNNER_TEMP/sdk-list.txt")"
           PLATFORM="$(awk -F '|' '$1 ~ /^[[:space:]]*platforms;android-37(\.0)?[[:space:]]*$/ {gsub(/[[:space:]]/,"",$1); print $1; exit}' "$RUNNER_TEMP/sdk-list.txt")"
-          test -n "$IMAGE" && test -n "$PLATFORM"
+          if [[ -z "$IMAGE" || -z "$PLATFORM" ]]; then
+            grep 'android-37' "$RUNNER_TEMP/sdk-list.txt" || true
+            echo '::error::Required API 37 SDK image or platform is unavailable.'
+            exit 1
+          fi
           echo "Image: $IMAGE; platform: $PLATFORM"
           sdkmanager --install "$IMAGE" "$PLATFORM" "emulator" "platform-tools" "build-tools;36.0.0"
           echo "PLATFORM_DIR=${PLATFORM#platforms;}" >> "$GITHUB_ENV"
