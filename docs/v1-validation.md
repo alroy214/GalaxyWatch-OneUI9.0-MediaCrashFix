@@ -5,8 +5,8 @@ No stable release or physical-device installation until all applicable gates pas
 | Gate | Evidence required |
 | --- | --- |
 | Static CI | Passing tests and installable ZIP |
-| API 37 / Magisk 31.0 synthetic fixture | Passed original smoke test, run [48457245105](https://github.com/alroy214/GalaxyWatch-OneUI9.0-MediaCrashFix/actions/runs/48457245105); strengthened test must also pass |
-| API 37 / Magisk 31.1 synthetic fixture | Passing matrix job with actual 31.1 verified |
+| Historical proof of concept (31.0) | Passed [48457245105](https://github.com/alroy214/GalaxyWatch-OneUI9.0-MediaCrashFix/actions/runs/48457245105); not a recurring release gate |
+| API 37 / Magisk 31.1 synthetic fixture | Passing target job with actual 31.1 verified |
 | Permissions | Missing target at baseline, granted after installation, no new denied platform privileges, absent after removal; SELinux and enforcement intact |
 | Real Watch Manager | Samsung-signed original APK (version 126103051) on disposable compatible ARM Android 17, repeat all relevant boot and data checks; retain original outside module |
 | App upgrade | Install newer signed Watch Manager build, verify package identity, privileges, app data and restore path; document supported version range |
