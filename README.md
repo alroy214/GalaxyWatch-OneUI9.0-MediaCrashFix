@@ -14,7 +14,7 @@ The module copies the existing, unmodified APK locally into a systemless privile
 
 Physical devices are intentionally blocked by the installer until all release acceptance criteria in [V1 validation](docs/v1-validation.md) are satisfied. The target is API 37 with Magisk, SELinux Enforcing and privileged-permission enforcement enabled. Samsung devices are excluded. Split APKs and other app versions are unsupported.
 
-The CI workflow validates the allowlist generator, shell syntax and ZIP packaging. It does NOT prove Android boot safety. The separate emulator workflow uses a synthetic permission fixture, with independent jobs for Magisk 31.0 and 31.1. It does not exercise Samsung application code. Testing the original APK requires a compatible disposable ARM Android 17 environment; the published APK ships ARM native libraries, not x86_64. A physical watch is not required for boot/rollback testing, but is needed for validating the real media crash and pairing behavior.
+The CI workflow validates the allowlist generator, shell syntax and ZIP packaging. It does NOT prove Android boot safety. The separate emulator workflow uses a synthetic permission fixture, with Magisk 31.1 as the sole current target (31.0 was used for the initial proof of concept). It does not exercise Samsung application code. Testing the original APK requires a compatible disposable ARM Android 17 environment; the published APK ships ARM native libraries, not x86_64. A physical watch is not required for boot/rollback testing, but is needed for validating the real media crash and pairing behavior.
 
 ## Emulator validation
 
