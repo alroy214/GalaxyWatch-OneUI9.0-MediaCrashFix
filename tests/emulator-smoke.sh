@@ -7,7 +7,8 @@ APK="${1:?Path to original Watch Manager APK}"
 ZIP="${2:?Path to experimental module ZIP}"
 PKG=com.samsung.wearable.watchuniteplugin
 MOD=galaxywatch_media_crash_fix
-root() { adb shell su -c "$1"; }
+# Keep redirection and compound commands inside the remote root shell.
+root() { adb shell "su -c '$1'"; }
 TARGET=android.permission.BLUETOOTH_PRIVILEGED
 permission_granted() { grep -Eq "^[[:space:]]*$1: granted=true([,[:space:]]|$)" <<< "$2"; }
 stable_framework() {
