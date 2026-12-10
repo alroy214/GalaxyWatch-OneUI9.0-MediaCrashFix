@@ -98,7 +98,34 @@ jobs:
         run: |
           set -euo pipefail
           BT="$ANDROID_HOME/build-tools/36.0.0"
-          curl --fail --location --retry 2 --max-time 180 'https://d.apkpure.net/b/APK/com.samsung.wearable.watchuniteplugin?versionCode=126111051' -o "$RUNNER_TEMP/upgrade.apk"
+          # The owner supplied the exact APKMirror file; use its digest, never publish its bytes.
+          EXPECTED=aa7ed3c8d3c170f63c062b33efae32c64fcd622a3b2b6b37dfa17b3740411f50
+          PAGE='https://www.apkmirror.com/apk/samsung-electronics-co-ltd/watch-manager/watch-manager-2-2-17-26111051-release/watch-manager-2-2-17-26111051-android-apk-download/'
+          python3 - "$PAGE" "$RUNNER_TEMP/upgrade.apk" <<'PY'
+          import html.parser, sys, urllib.request, urllib.parse, shutil
+          page, output = sys.argv[1:]
+          class Links(html.parser.HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.hrefs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == "a":
+                      self.hrefs.extend(v for k, v in attrs if k == "href" and v)
+          def find_link(url, predicate):
+              with urllib.request.urlopen(url, timeout=45) as response:
+                  links = Links()
+                  links.feed(response.read().decode("utf-8", "replace"))
+                  for href in links.hrefs:
+                      full = urllib.parse.urljoin(response.url, href)
+                      if urllib.parse.urlparse(full).hostname in ("www.apkmirror.com", "apkmirror.com") and predicate(full):
+                          return full
+              raise SystemExit("Public APKMirror download link unavailable")
+          confirm = find_link(page, lambda u: "/download/?key=" in u)
+          download = find_link(confirm, lambda u: "download.php?" in u)
+          with urllib.request.urlopen(download, timeout=180) as response, open(output, "wb") as f:
+              shutil.copyfileobj(response, f)
+          PY
+          echo "$EXPECTED  $RUNNER_TEMP/upgrade.apk" | sha256sum -c -
           sha256sum "$RUNNER_TEMP/upgrade.apk" | tee "$RUNNER_TEMP/upgrade-sha256.txt"
           "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/upgrade.apk" > "$RUNNER_TEMP/upgrade-cert.txt"
           grep -Fx 'Signer #1 certificate SHA-256 digest: 34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42' "$RUNNER_TEMP/upgrade-cert.txt"
