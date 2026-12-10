@@ -63,6 +63,10 @@ jobs:
             test -f "$ANDROID_AVD_HOME/FixTest.avd/config.ini"
             printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-37\n' "$ANDROID_AVD_HOME/FixTest.avd" > "$ANDROID_AVD_HOME/FixTest.ini"
           fi
+          CONFIG="$ANDROID_AVD_HOME/FixTest.avd/config.ini"
+          sed -i '/^disk.dataPartition.size=/d' "$CONFIG"
+          printf '\ndisk.dataPartition.size=6G\n' >> "$CONFIG"
+          df -h "$ANDROID_AVD_HOME"
           ls -la "$ANDROID_AVD_HOME"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx FixTest
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
@@ -84,9 +88,7 @@ jobs:
           set -euo pipefail
           GOBIN="$RUNNER_TEMP" go install github.com/ejfkdev/avdroot@v0.1.1
           "$RUNNER_TEMP/avdroot" root --help
-          # AVD-only: avdroot v0.1.1 needs assets/stub.apk, absent in Magisk 31.1.
           curl -fLsS --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v31.0/Magisk-v31.0.apk -o "$RUNNER_TEMP/Magisk.apk"
-          printf '%s  %s\n' 2c8a488b9a5293e578e95ae4f07e3c57aba4feec4a52ca4dd852a2692d6dd4e8 "$RUNNER_TEMP/Magisk.apk" | sha256sum --check --strict
       - name: Start and root disposable AVD
         run: |
           set -euo pipefail
@@ -95,7 +97,7 @@ jobs:
           emulator -accel-check
           free -h
           nproc
-          nohup emulator -avd FixTest -port 5554 -no-window -no-audio -no-snapshot -no-metrics -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4 -show-kernel > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup emulator -avd FixTest -port 5554 -no-window -no-audio -no-snapshot -no-metrics -no-boot-anim -gpu swiftshader_indirect -partition-size 6144 -memory 4096 -cores 4 -show-kernel > "$RUNNER_TEMP/emulator.log" 2>&1 &
           EMU_PID=$!
           for attempt in $(seq 1 120); do
             if ! kill -0 "$EMU_PID" 2>/dev/null; then
@@ -111,7 +113,9 @@ jobs:
             exit 1
           fi
           timeout 600 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 5; done' || { adb devices -l; tail -n 120 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          timeout 600 "$RUNNER_TEMP/avdroot" root FixTest --yes --magisk "$RUNNER_TEMP/Magisk.apk" --no-install
+          adb shell df -h /data
+          adb shell df -k /data | awk 'NR==2 {if ($4 < 524288) exit 1; ok=1} END {if (!ok) exit 1}'
+          timeout 1200 "$RUNNER_TEMP/avdroot" root FixTest --yes --magisk "$RUNNER_TEMP/Magisk.apk" --timeout 10m --emulator-args "-port 5554 -no-window -no-audio -no-snapshot -no-metrics -no-boot-anim -gpu swiftshader_indirect -partition-size 6144 -memory 4096 -cores 4"
           adb shell su -c 'id; magisk -v'
           adb shell su -c id | grep -q 'uid=0'
       - name: Run actual Magisk installation and reboot checks

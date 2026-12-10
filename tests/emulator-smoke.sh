@@ -22,7 +22,21 @@ boot() {
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || { echo "Not an emulator"; exit 1; }
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 37 ]]
 root "id" | grep -q 'uid=0'
-adb install -r "$APK"
+# Wait for the disposable device's credential-encrypted app data. The dummy
+# APK has no activity; avoid incremental installation and do not fabricate storage.
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb install --no-incremental -r "$APK"
+for i in $(seq 1 30); do
+  if root "test -d /data/user/0/$PKG"; then break; fi
+  sleep 1
+done
+if ! root "test -d /data/user/0/$PKG"; then
+  echo 'Fixture installed but its user-0 data directory was not created' >&2
+  adb shell dumpsys user >&2
+  adb shell pm path "$PKG" >&2
+  exit 1
+fi
 BEFORE="$(adb shell dumpsys package "$PKG" | grep -m1 'userId=\|appId=' | tr -d '\r')"
 [[ -n "$BEFORE" ]]
 root "test ! -e /data/adb/modules/$MOD"
@@ -38,7 +52,7 @@ for i in 1 2 3; do
   root "test -f /data/user/0/$PKG/.magisk-smoke-test"
 done
 # Try to restore an ordinary installed copy before disabling the overlay.
-adb install -r "$APK"
+adb install --no-incremental -r "$APK"
 adb shell pm path "$PKG" | grep -q '^package:/data/app/'
 root "touch /data/adb/modules/$MOD/disable"
 boot
