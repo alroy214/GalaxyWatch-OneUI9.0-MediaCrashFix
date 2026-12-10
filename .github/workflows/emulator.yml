@@ -25,10 +25,14 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: platform-tools cmdline-tools;22.0
           log-accepted-android-sdk-licenses: false
       - name: Verify SDK tools
         run: |
+          CLT="$ANDROID_HOME/cmdline-tools/22.0/bin"
+          test -x "$CLT/sdkmanager" && test -x "$CLT/avdmanager"
+          echo "$CLT" >> "$GITHUB_PATH"
+          "$CLT/sdkmanager" --version
           command -v sdkmanager
           command -v avdmanager
           command -v adb
@@ -52,6 +56,7 @@ jobs:
           echo "Image: $IMAGE; platform: $PLATFORM"
           sdkmanager --install "$IMAGE" "$PLATFORM" "emulator" "platform-tools" "build-tools;36.0.0"
           echo "PLATFORM_DIR=${PLATFORM#platforms;}" >> "$GITHUB_ENV"
+          IMAGE_TARGET="$(cut -d ';' -f2 <<< "$IMAGE")"
           export ANDROID_USER_HOME="$HOME/.android"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -61,8 +66,9 @@ jobs:
           # Some command-line tools use an alternate Android preferences directory.
           if [[ ! -f "$ANDROID_AVD_HOME/FixTest.ini" ]]; then
             test -f "$ANDROID_AVD_HOME/FixTest.avd/config.ini"
-            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-37\n' "$ANDROID_AVD_HOME/FixTest.avd" > "$ANDROID_AVD_HOME/FixTest.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=%s\n' "$ANDROID_AVD_HOME/FixTest.avd" "$IMAGE_TARGET" > "$ANDROID_AVD_HOME/FixTest.ini"
           fi
+          grep -Fx "target=$IMAGE_TARGET" "$ANDROID_AVD_HOME/FixTest.ini"
           CONFIG="$ANDROID_AVD_HOME/FixTest.avd/config.ini"
           sed -i '/^disk.dataPartition.size=/d' "$CONFIG"
           printf '\ndisk.dataPartition.size=6G\n' >> "$CONFIG"
@@ -118,6 +124,16 @@ jobs:
           timeout 1200 "$RUNNER_TEMP/avdroot" root FixTest --yes --magisk "$RUNNER_TEMP/Magisk.apk" --timeout 10m --emulator-args "-port 5554 -no-window -no-audio -no-snapshot -no-metrics -no-boot-anim -gpu swiftshader_indirect -partition-size 6144 -memory 4096 -cores 4"
           adb shell su -c 'id; magisk -v'
           adb shell su -c id | grep -q 'uid=0'
+          echo "Checking baseline graphics and framework stability before module installation"
+          SF_PID="$(adb shell pidof surfaceflinger | tr -d '\r')"
+          SS_PID="$(adb shell pidof system_server | tr -d '\r')"
+          test -n "$SF_PID" && test -n "$SS_PID"
+          for attempt in $(seq 1 12); do
+            sleep 5
+            test "$(adb shell pidof surfaceflinger | tr -d '\r')" = "$SF_PID"
+            test "$(adb shell pidof system_server | tr -d '\r')" = "$SS_PID"
+            adb shell pm path android | grep -q '^package:'
+          done
       - name: Run actual Magisk installation and reboot checks
         run: |
           set -euo pipefail
