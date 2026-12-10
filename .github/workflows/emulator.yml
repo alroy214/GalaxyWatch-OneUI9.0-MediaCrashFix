@@ -13,27 +13,21 @@ concurrency:
   cancel-in-progress: true
 jobs:
   boot-smoke:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - name: Verify SDK tools
-        run: |
-          command -v sdkmanager
-          command -v avdmanager
-          command -v adb
-          sdkmanager --version
       - name: Enable KVM
         run: |
           sudo chmod a+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools'
       - name: Install Android 17 image and build tools
         shell: bash
         run: |
@@ -41,11 +35,7 @@ jobs:
           sdkmanager --list > "$RUNNER_TEMP/sdk-list.txt"
           IMAGE="$(awk -F '|' '$1 ~ /^[[:space:]]*system-images;android-37(\.0)?;google_apis(_ps16k)?;x86_64[[:space:]]*$/ {gsub(/[[:space:]]/,"",$1); print $1; exit}' "$RUNNER_TEMP/sdk-list.txt")"
           PLATFORM="$(awk -F '|' '$1 ~ /^[[:space:]]*platforms;android-37(\.0)?[[:space:]]*$/ {gsub(/[[:space:]]/,"",$1); print $1; exit}' "$RUNNER_TEMP/sdk-list.txt")"
-          if [[ -z "$IMAGE" || -z "$PLATFORM" ]]; then
-            grep 'android-37' "$RUNNER_TEMP/sdk-list.txt" || true
-            echo '::error::Required API 37 SDK image or platform is unavailable.'
-            exit 1
-          fi
+          test -n "$IMAGE" && test -n "$PLATFORM"
           echo "Image: $IMAGE; platform: $PLATFORM"
           sdkmanager --install "$IMAGE" "$PLATFORM" "emulator" "platform-tools" "build-tools;36.0.0"
           echo "PLATFORM_DIR=${PLATFORM#platforms;}" >> "$GITHUB_ENV"
@@ -65,12 +55,13 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           BASE=https://github.com/ejfkdev/avdroot/releases/download/v0.1.1
-          curl -fLsS --retry 2 "$BASE/avdroot_linux_amd64.tar.gz" -o avdroot_linux_amd64.tar.gz
-          curl -fLsS --retry 2 "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt --ignore-missing
-          tar -xzf avdroot_linux_amd64.tar.gz
+          curl -fLsS --retry 2 "$BASE/avdroot_linux_amd64" -o avdroot_linux_amd64
+          printf '%s  %s\n' b101fe8ae9e99c82191a3327215b155b49b9ab94ea7bebf4b602ac76a6893627 avdroot_linux_amd64 | sha256sum --check --strict
           chmod +x avdroot_linux_amd64
-          curl -fLsS --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk -o Magisk.apk
+          # avdroot v0.1.1 expects assets/stub.apk, removed by Magisk 31.1.
+          # This pin is for the disposable CI emulator only.
+          curl -fLsS --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v31.0/Magisk-v31.0.apk -o Magisk.apk
+          printf '%s  %s\n' 2c8a488b9a5293e578e95ae4f07e3c57aba4feec4a52ca4dd852a2692d6dd4e8 Magisk.apk | sha256sum --check --strict
       - name: Start and root disposable AVD
         run: |
           set -euo pipefail
