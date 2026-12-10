@@ -15,8 +15,13 @@ jobs:
   boot-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        magisk: ['31.0', '31.1']
     env:
       ANDROID_SERIAL: emulator-5554
+      MAGISK_VERSION: ${{ matrix.magisk }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -92,9 +97,17 @@ jobs:
       - name: Build pinned emulator root tooling from source
         run: |
           set -euo pipefail
-          GOBIN="$RUNNER_TEMP" go install github.com/ejfkdev/avdroot@v0.1.1
+          if [[ "$MAGISK_VERSION" == 31.1 ]]; then
+            SOURCE="$(go mod download -json github.com/ejfkdev/avdroot@v0.1.1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')"
+            cp -R "$SOURCE" "$RUNNER_TEMP/avdroot-source"
+            chmod -R u+w "$RUNNER_TEMP/avdroot-source"
+            python3 tests/patch-avdroot-31.py "$RUNNER_TEMP/avdroot-source"
+            (cd "$RUNNER_TEMP/avdroot-source" && go build -o "$RUNNER_TEMP/avdroot" .)
+          else
+            GOBIN="$RUNNER_TEMP" go install github.com/ejfkdev/avdroot@v0.1.1
+          fi
           "$RUNNER_TEMP/avdroot" root --help
-          curl -fLsS --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v31.0/Magisk-v31.0.apk -o "$RUNNER_TEMP/Magisk.apk"
+          curl -fLsS --retry 2 "https://github.com/topjohnwu/Magisk/releases/download/v$MAGISK_VERSION/Magisk-v$MAGISK_VERSION.apk" -o "$RUNNER_TEMP/Magisk.apk"
       - name: Start and root disposable AVD
         run: |
           set -euo pipefail
@@ -124,6 +137,7 @@ jobs:
           timeout 1200 "$RUNNER_TEMP/avdroot" root FixTest --yes --magisk "$RUNNER_TEMP/Magisk.apk" --timeout 10m --emulator-args "-port 5554 -no-window -no-audio -no-snapshot -no-metrics -no-boot-anim -gpu swiftshader_indirect -partition-size 6144 -memory 4096 -cores 4"
           adb shell su -c 'id; magisk -v'
           adb shell su -c id | grep -q 'uid=0'
+          [[ "$(adb shell su -c 'magisk -v' | tr -d '\r' | cut -d: -f1)" == "$MAGISK_VERSION" ]]
           echo "Checking baseline graphics and framework stability before module installation"
           SF_PID="$(adb shell pidof surfaceflinger | tr -d '\r')"
           SS_PID="$(adb shell pidof system_server | tr -d '\r')"
@@ -146,7 +160,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-diagnostics
+          name: emulator-diagnostics-${{ matrix.magisk }}
           path: |
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/android-logcat.txt
