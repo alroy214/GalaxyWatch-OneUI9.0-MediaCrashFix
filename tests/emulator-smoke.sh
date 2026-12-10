@@ -5,6 +5,8 @@ set -euo pipefail
 : "${ANDROID_SERIAL:?Set ANDROID_SERIAL to the disposable emulator serial}"
 APK="${1:?Path to original Watch Manager APK}"
 ZIP="${2:?Path to experimental module ZIP}"
+UPGRADE_APK="${3:-}"
+UPGRADE_VERSION="${4:-}"
 PKG=com.samsung.wearable.watchuniteplugin
 MOD=galaxywatch_media_crash_fix
 # Keep redirection and compound commands inside the remote root shell.
@@ -89,6 +91,22 @@ for i in 1 2 3; do
   grep -q 'PRIVILEGED' <<< "$(grep -A 5 'privateFlags=' <<< "$DUMP")"
   check_data
 done
+# Exercise a real signed application upgrade while the original overlay is active.
+if [[ -n "$UPGRADE_APK" ]]; then
+  [[ "$UPGRADE_VERSION" =~ ^[0-9]+$ ]]
+  echo "Testing signed Watch Manager upgrade to $UPGRADE_VERSION"
+  adb install --no-incremental --user "$USER_ID" -r "$UPGRADE_APK"
+  boot
+  stable_framework
+  DUMP="$(adb shell dumpsys package "$PKG")"
+  grep -Eq "^[[:space:]]*versionCode=$UPGRADE_VERSION([[:space:]]|$)" <<< "$DUMP"
+  [[ "$(grep -m1 'userId=\|appId=' <<< "$DUMP" | tr -d '\r')" == "$BEFORE" ]]
+  adb shell getenforce | grep -q Enforcing
+  [[ "$(adb shell getprop ro.control_privapp_permissions | tr -d '\r')" == enforce ]]
+  check_data
+  APK="$UPGRADE_APK"
+  echo "Upgrade boot passed; validating rollback with the newer signed APK."
+fi
 # Try to restore an ordinary installed copy before disabling the overlay.
 adb install --no-incremental --user "$USER_ID" -r "$APK"
 adb shell pm path --user "$USER_ID" "$PKG" | grep -q '^package:/data/app/'
