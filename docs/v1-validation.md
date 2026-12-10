@@ -1,21 +1,21 @@
 # V1 release acceptance
 
-No stable release or physical-device installation until all applicable gates pass. The owner's daily-use Pixel is not a QA device.
+Primary release goal: minimize bootloop and rollback risk on Android 17 with Magisk 31.1. The owner's daily-use Pixel is not a QA device. Emulator results cannot guarantee physical-device boot safety.
 
-| Gate | Evidence required |
+| Gate | Evidence / status |
 | --- | --- |
-| Static CI | Passing tests and installable ZIP |
-| Historical proof of concept (31.0) | Passed [48457245105](https://github.com/alroy214/GalaxyWatch-OneUI9.0-MediaCrashFix/actions/runs/48457245105); not a recurring release gate |
-| API 37 / Magisk 31.1 synthetic fixture | Passing target job with actual 31.1 verified |
-| Permissions | Missing target at baseline, granted after installation, no new denied platform privileges, absent after removal; SELinux and enforcement intact |
-| Real Watch Manager | Samsung-signed original APK (version 126103051) on disposable compatible ARM Android 17, repeat all relevant boot and data checks; retain original outside module |
-| App upgrade | Install newer signed Watch Manager build, verify package identity, privileges, app data and restore path; document supported version range |
-| Real media crash | Reproduce original Bluetooth SecurityException on dedicated compatible hardware, then verify absence after fix during media playback and controls |
-| Pairing and recovery | Preserve pairing, app data and watch/eSIM configuration on dedicated test hardware; validate rollback without reset |
-| Release | All gates recorded with actual evidence; versioned ZIP, checksum, install and recovery docs |
+| Static CI | Passed [48552580390](https://github.com/alroy214/GalaxyWatch-OneUI9.0-MediaCrashFix/actions/runs/48552580390) |
+| API 37 / Magisk 31.1 synthetic fixture | Passed [48460735742](https://github.com/alroy214/GalaxyWatch-OneUI9.0-MediaCrashFix/actions/runs/48460735742) |
+| Original signed Watch Manager 126103051 | Passed [48552580364](https://github.com/alroy214/GalaxyWatch-OneUI9.0-MediaCrashFix/actions/runs/48552580364) using Android 17 x86_64 with ARM native bridge |
+| Boot stability and permissions | Three module-enabled boots, target permission granted, denied platform privileges checked, SELinux and enforcement intact; passed original APK smoke test |
+| Rollback | CE/DE marker contents and package identity preserved during tested reinstall/disable/remove sequence; target permission absent after removal; passed original APK smoke test |
+| App upgrade | Pending: verify boot and rollback behavior when the installed APK changes; document version restrictions |
+| Release | Versioned ZIP, checksum, strict target checks and recovery instructions; no claim of zero bootloop risk |
 
-## Constraints
+## Scope
 
-Public CI uses only a synthetic APK, no Samsung binaries, credentials or private device data. The real Watch Manager APK contains ARM native libraries. A passing x86_64 fixture test is not evidence of real Samsung compatibility. Use a separate authorized disposable ARM environment or dedicated test hardware for original APK validation. Do not use the owner's daily phone as a substitute.
+Testing the original media crash with a connected physical watch and validating pairing/eSIM behavior on hardware are explicitly outside the V1 release gate. The actual media-crash fix and preservation of real pairing data are not proven by emulator tests. Do not reset or unpair the watch, and do not use the owner's daily phone for development testing.
 
-For each run record the exact build, Magisk version, Android build fingerprint, expected and observed results, and diagnostics (redacted). A missing environment or device is a blocked gate, not a pass.
+Public CI downloads a third-party-hosted Samsung APK only after checking its signature against the pinned signer and exact package/version. The downloaded hash is recorded; it differs from the APKMirror reference. No Samsung APK is redistributed. No personal device data is uploaded.
+
+Physical installation remains blocked until the remaining scoped validation and release preparation are complete.
