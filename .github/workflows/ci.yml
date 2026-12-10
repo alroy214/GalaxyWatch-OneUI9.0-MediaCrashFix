@@ -18,7 +18,7 @@ jobs:
         run: |
           mkdir -p dist
           (cd module && zip -r ../dist/GalaxyWatch-MediaCrashFix-build.zip .)
-          unzip -t dist/GalaxyWatch-MediaCrashFix-experimental.zip
+          unzip -t dist/GalaxyWatch-MediaCrashFix-build.zip
       - uses: actions/upload-artifact@v4
         with:
           name: module-build
