@@ -1,0 +1,166 @@
+name: Original Watch Manager validation
+on:
+  push:
+    paths:
+      - '.github/workflows/original-apk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: original-apk-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  boot-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      ANDROID_SERIAL: emulator-5554
+      MAGISK_VERSION: '31.1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools cmdline-tools;22.0
+          log-accepted-android-sdk-licenses: false
+      - name: Verify SDK tools
+        run: |
+          CLT="$ANDROID_HOME/cmdline-tools/22.0/bin"
+          test -x "$CLT/sdkmanager" && test -x "$CLT/avdmanager"
+          echo "$CLT" >> "$GITHUB_PATH"
+          "$CLT/sdkmanager" --version
+          command -v sdkmanager
+          command -v avdmanager
+          command -v adb
+          sdkmanager --version
+      - name: Enable KVM
+        run: |
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Install Android 17 image and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --list > "$RUNNER_TEMP/sdk-list.txt"
+          IMAGE="$(awk -F '|' '$1 ~ /^[[:space:]]*system-images;android-37(\.0)?;google_apis(_ps16k)?;x86_64[[:space:]]*$/ {gsub(/[[:space:]]/,"",$1); print $1; exit}' "$RUNNER_TEMP/sdk-list.txt")"
+          PLATFORM="$(awk -F '|' '$1 ~ /^[[:space:]]*platforms;android-37(\.0)?[[:space:]]*$/ {gsub(/[[:space:]]/,"",$1); print $1; exit}' "$RUNNER_TEMP/sdk-list.txt")"
+          if [[ -z "$IMAGE" || -z "$PLATFORM" ]]; then
+            grep 'android-37' "$RUNNER_TEMP/sdk-list.txt" || true
+            echo '::error::Required API 37 SDK image or platform is unavailable.'
+            exit 1
+          fi
+          echo "Image: $IMAGE; platform: $PLATFORM"
+          sdkmanager --install "$IMAGE" "$PLATFORM" "emulator" "platform-tools" "build-tools;36.0.0"
+          echo "PLATFORM_DIR=${PLATFORM#platforms;}" >> "$GITHUB_ENV"
+          IMAGE_TARGET="$(cut -d ';' -f2 <<< "$IMAGE")"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'no\n' | avdmanager create avd --force --name FixTest --package "$IMAGE" --path "$ANDROID_AVD_HOME/FixTest.avd"
+          # Some command-line tools use an alternate Android preferences directory.
+          if [[ ! -f "$ANDROID_AVD_HOME/FixTest.ini" ]]; then
+            test -f "$ANDROID_AVD_HOME/FixTest.avd/config.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=%s\n' "$ANDROID_AVD_HOME/FixTest.avd" "$IMAGE_TARGET" > "$ANDROID_AVD_HOME/FixTest.ini"
+          fi
+          grep -Fx "target=$IMAGE_TARGET" "$ANDROID_AVD_HOME/FixTest.ini"
+          CONFIG="$ANDROID_AVD_HOME/FixTest.avd/config.ini"
+          sed -i '/^disk.dataPartition.size=/d' "$CONFIG"
+          printf '\ndisk.dataPartition.size=6G\n' >> "$CONFIG"
+          df -h "$ANDROID_AVD_HOME"
+          ls -la "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx FixTest
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Obtain and verify original Samsung APK
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          curl --fail --location --retry 2 --max-time 180 'https://d.apkpure.net/b/APK/com.samsung.wearable.watchuniteplugin?versionCode=126103051' -o "$RUNNER_TEMP/original.apk"
+          echo '890ed6017c7925d507aa21e87414cfb0e2967c4dd052a0d6d1945d79b42c3110  '"$RUNNER_TEMP/original.apk" | sha256sum -c -
+          "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/original.apk" > "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42' "$RUNNER_TEMP/cert.txt"
+          "$BT/aapt2" dump badging "$RUNNER_TEMP/original.apk" > "$RUNNER_TEMP/original-badging.txt"
+          grep -E "^package: name='com.samsung.wearable.watchuniteplugin' versionCode='126103051'" "$RUNNER_TEMP/original-badging.txt"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Build pinned emulator root tooling from source
+        run: |
+          set -euo pipefail
+          SOURCE="$(go mod download -json github.com/ejfkdev/avdroot@v0.1.1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')"
+          cp -R "$SOURCE" "$RUNNER_TEMP/avdroot-source"
+          chmod -R u+w "$RUNNER_TEMP/avdroot-source"
+          python3 tests/patch-avdroot-31.py "$RUNNER_TEMP/avdroot-source"
+          (cd "$RUNNER_TEMP/avdroot-source" && go build -o "$RUNNER_TEMP/avdroot" .)
+          "$RUNNER_TEMP/avdroot" root --help
+          curl -fLsS --retry 2 "https://github.com/topjohnwu/Magisk/releases/download/v$MAGISK_VERSION/Magisk-v$MAGISK_VERSION.apk" -o "$RUNNER_TEMP/Magisk.apk"
+      - name: Start and root disposable AVD
+        run: |
+          set -euo pipefail
+          emulator -list-avds | grep -Fx FixTest
+          adb start-server
+          emulator -accel-check
+          free -h
+          nproc
+          nohup emulator -avd FixTest -port 5554 -no-window -no-audio -no-snapshot -no-metrics -no-boot-anim -gpu swiftshader_indirect -partition-size 6144 -memory 4096 -cores 4 -show-kernel > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          EMU_PID=$!
+          for attempt in $(seq 1 120); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              cat "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            if adb get-state 2>/dev/null | grep -qx device; then break; fi
+            if (( attempt % 6 == 0 )); then adb devices -l; tail -n 12 "$RUNNER_TEMP/emulator.log"; fi
+            sleep 5
+          done
+          if ! adb get-state 2>/dev/null | grep -qx device; then
+            cat "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
+          timeout 600 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 5; done' || { adb devices -l; tail -n 120 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell df -h /data
+          adb shell df -k /data | awk 'NR==2 {if ($4 < 524288) exit 1; ok=1} END {if (!ok) exit 1}'
+          timeout 1200 "$RUNNER_TEMP/avdroot" root FixTest --yes --magisk "$RUNNER_TEMP/Magisk.apk" --timeout 10m --emulator-args "-port 5554 -no-window -no-audio -no-snapshot -no-metrics -no-boot-anim -gpu swiftshader_indirect -partition-size 6144 -memory 4096 -cores 4"
+          adb shell su -c 'id; magisk -v'
+          adb shell su -c id | grep -q 'uid=0'
+          [[ "$(adb shell su -c 'magisk -v' | tr -d '\r' | cut -d: -f1)" == "$MAGISK_VERSION" ]]
+          echo "Checking baseline graphics and framework stability before module installation"
+          SF_PID="$(adb shell pidof surfaceflinger | tr -d '\r')"
+          SS_PID="$(adb shell pidof system_server | tr -d '\r')"
+          test -n "$SF_PID" && test -n "$SS_PID"
+          for attempt in $(seq 1 12); do
+            sleep 5
+            test "$(adb shell pidof surfaceflinger | tr -d '\r')" = "$SF_PID"
+            test "$(adb shell pidof system_server | tr -d '\r')" = "$SS_PID"
+            adb shell pm path android | grep -q '^package:'
+          done
+      - name: Check ARM native bridge support
+        run: |
+          set -euo pipefail
+          adb shell getprop ro.product.cpu.abilist
+          adb shell getprop ro.dalvik.vm.native.bridge
+          adb shell getprop ro.product.cpu.abilist | tr -d '\r' | grep -E 'arm64-v8a|armeabi-v7a'
+      - name: Run original Samsung APK installation and reboot checks
+        run: |
+          set -euo pipefail
+          (cd module && zip -r "$RUNNER_TEMP/module.zip" .)
+          bash tests/emulator-smoke.sh "$RUNNER_TEMP/original.apk" "$RUNNER_TEMP/module.zip"
+      - name: Collect emulator diagnostics
+        if: always()
+        run: |
+          timeout 20 adb logcat -d -b all > "$RUNNER_TEMP/android-logcat.txt" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-apk-diagnostics-31.1
+          path: |
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/android-logcat.txt
+            ${{ runner.temp }}/cert.txt
+            ${{ runner.temp }}/original-badging.txt
