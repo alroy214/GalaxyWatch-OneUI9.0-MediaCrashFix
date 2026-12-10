@@ -156,3 +156,47 @@ jobs:
           path: |
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/android-logcat.txt
+
+      - name: Stage tested V1 ZIP
+        if: success() && github.ref == 'refs/heads/main'
+        run: |
+          grep -Fx 'version=1.0.0' module/module.prop
+          mkdir -p dist
+          cp "$RUNNER_TEMP/module.zip" dist/GalaxyWatch-MediaCrashFix-v1.0.0.zip
+          (cd dist && sha256sum GalaxyWatch-MediaCrashFix-v1.0.0.zip > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: success() && github.ref == 'refs/heads/main'
+        with:
+          name: tested-v1-package
+          path: dist/
+          if-no-files-found: error
+  publish-v1:
+    needs: boot-smoke
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release source
+        run: |
+          grep -Fx 'version=1.0.0' module/module.prop
+          python3 -m unittest discover -s tests -v
+          bash -n tests/emulator-smoke.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-v1-package
+          path: dist
+      - name: Publish validated V1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt && unzip -t GalaxyWatch-MediaCrashFix-v1.0.0.zip)
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            echo 'V1 already exists; not overwriting immutable release.'
+            exit 0
+          fi
+          gh release create v1.0.0 dist/GalaxyWatch-MediaCrashFix-v1.0.0.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "V1.0.0" --notes "Android 17 / Magisk 31.1. Initial installation only on Watch Manager 126103051. Signed APK upgrade to 126111051 and boot/rollback passed in emulator run 48579761793. Physical boot safety, actual media crash resolution and real pairing/eSIM preservation are not guaranteed. Read README and rollback instructions before installing."

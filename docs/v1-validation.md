@@ -9,8 +9,8 @@ Primary release goal: minimize bootloop and rollback risk on Android 17 with Mag
 | Original signed Watch Manager 126103051 | Passed [48552580364](https://github.com/alroy214/GalaxyWatch-OneUI9.0-MediaCrashFix/actions/runs/48552580364) using Android 17 x86_64 with ARM native bridge |
 | Boot stability and permissions | Three module-enabled boots, target permission granted, denied platform privileges checked, SELinux and enforcement intact; passed original APK smoke test |
 | Rollback | CE/DE marker contents and package identity preserved during tested reinstall/disable/remove sequence; target permission absent after removal; passed original APK smoke test |
-| App upgrade | Pending: verify boot and rollback behavior when the installed APK changes; document version restrictions |
-| Release | Versioned ZIP, checksum, strict target checks and recovery instructions; no claim of zero bootloop risk |
+| App upgrade | Passed [48579761793](https://github.com/alroy214/GalaxyWatch-OneUI9.0-MediaCrashFix/actions/runs/48579761793): exact signed APK 126111051, three initial module boots, upgrade boot, unchanged UID and CE/DE markers, disable/remove and permission revocation. Continued target grant after upgrade was not asserted. |
+| Release | V1 package and checksum are published only after static tests and a successful synthetic emulator regression of the release commit. |
 
 ## Scope
 
@@ -18,4 +18,4 @@ Testing the original media crash with a connected physical watch and validating 
 
 Public CI downloads a third-party-hosted Samsung APK only after checking its signature against the pinned signer and exact package/version. The downloaded hash is recorded; it differs from the APKMirror reference. No Samsung APK is redistributed. No personal device data is uploaded.
 
-Physical installation remains blocked until the remaining scoped validation and release preparation are complete.
+V1 removes the physical-device block for Google Pixel on API 37 / Magisk 31.1, keeping the original initial-install version restriction (126103051). No new overlay or privilege logic is introduced. Release build static and synthetic boot validation are required before publishing. The newer signed APK was supplied via temporary Drive access, revoked after the test.

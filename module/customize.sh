@@ -4,12 +4,12 @@ EXPECTED_VERSION=126103051
 
 [ "$BOOTMODE" = true ] || abort "Install only from a booted Android system."
 [ "$(getprop ro.build.version.sdk)" = 37 ] || abort "Only API 37 has been targeted."
+[ "$(magisk -v | cut -d: -f1)" = 31.1 ] || abort "Only Magisk 31.1 is supported."
 [ "$(getprop ro.control_privapp_permissions)" = enforce ] || abort "Privileged permission enforcement must be active."
 [ "$(getenforce)" = Enforcing ] || abort "SELinux must be Enforcing."
 [ "$(getprop ro.product.manufacturer | tr '[:upper:]' '[:lower:]')" != samsung ] || abort "Samsung devices do not need this module."
 if [ "$(getprop ro.kernel.qemu)" != 1 ]; then
   [ "$(getprop ro.product.brand)" = google ] || abort "Only Google Pixel and test emulators are supported."
-  abort "Experimental build: physical devices are blocked pending emulator validation."
 fi
 
 DUMP="$MODPATH/package.tmp"
@@ -33,5 +33,5 @@ if [ -d "${APK%/*}/lib" ]; then
 fi
 rm -f "$DUMP" "$PERMS"
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
-ui_print "- Experimental emulator-only module staged."
-ui_print "- Reboot and verify permission, package flags and rollback."
+ui_print "- V1 systemless module staged."
+ui_print "- Keep a separate backup of the original APK. Read rollback instructions before rebooting."

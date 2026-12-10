@@ -14,12 +14,12 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -v
           bash -n tests/emulator-smoke.sh
-      - name: Package experimental module
+      - name: Package module
         run: |
           mkdir -p dist
-          (cd module && zip -r ../dist/GalaxyWatch-MediaCrashFix-experimental.zip .)
+          (cd module && zip -r ../dist/GalaxyWatch-MediaCrashFix-build.zip .)
           unzip -t dist/GalaxyWatch-MediaCrashFix-experimental.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: emulator-only-module
+          name: module-build
           path: dist/*.zip
