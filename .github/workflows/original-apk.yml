@@ -81,9 +81,17 @@ jobs:
           set -euo pipefail
           BT="$ANDROID_HOME/build-tools/36.0.0"
           curl --fail --location --retry 2 --max-time 180 'https://d.apkpure.net/b/APK/com.samsung.wearable.watchuniteplugin?versionCode=126103051' -o "$RUNNER_TEMP/original.apk"
-          echo '890ed6017c7925d507aa21e87414cfb0e2967c4dd052a0d6d1945d79b42c3110  '"$RUNNER_TEMP/original.apk" | sha256sum -c -
+          # APKMirror and APKPure may distribute different signed builds of the same version.
+          # Log the exact digest; require cryptographic verification and the pinned Samsung signer.
+          sha256sum "$RUNNER_TEMP/original.apk" | tee "$RUNNER_TEMP/original-sha256.txt"
+          file "$RUNNER_TEMP/original.apk"
+          if ! echo '890ed6017c7925d507aa21e87414cfb0e2967c4dd052a0d6d1945d79b42c3110  '"$RUNNER_TEMP/original.apk" | sha256sum -c -; then
+            echo '::notice::Different bytes from APKMirror reference; validating the signer and package identity before any installation.'
+          fi
           "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/original.apk" > "$RUNNER_TEMP/cert.txt"
+          cat "$RUNNER_TEMP/cert.txt"
           grep -Fx 'Signer #1 certificate SHA-256 digest: 34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42' "$RUNNER_TEMP/cert.txt"
+          test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt")" = 1
           "$BT/aapt2" dump badging "$RUNNER_TEMP/original.apk" > "$RUNNER_TEMP/original-badging.txt"
           grep -E "^package: name='com.samsung.wearable.watchuniteplugin' versionCode='126103051'" "$RUNNER_TEMP/original-badging.txt"
       - uses: actions/setup-go@v5
@@ -163,4 +171,5 @@ jobs:
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/android-logcat.txt
             ${{ runner.temp }}/cert.txt
+            ${{ runner.temp }}/original-sha256.txt
             ${{ runner.temp }}/original-badging.txt
