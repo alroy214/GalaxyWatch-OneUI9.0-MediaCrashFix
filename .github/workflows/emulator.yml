@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           GOBIN="$RUNNER_TEMP" go install github.com/ejfkdev/avdroot@v0.1.1
           "$RUNNER_TEMP/avdroot" root --help
-          curl -fLsS --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk -o "$RUNNER_TEMP/Magisk.apk"
+          curl -fLsS --retry 2 https://github.com/topjohnwu/Magisk/releases/download/v31.0/Magisk-v31.0.apk -o "$RUNNER_TEMP/Magisk.apk"
       - name: Start and root disposable AVD
         run: |
           set -euo pipefail
@@ -109,7 +109,7 @@ jobs:
             exit 1
           fi
           timeout 600 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 5; done' || { adb devices -l; tail -n 120 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          timeout 600 "$RUNNER_TEMP/avdroot" root FixTest --yes --magisk "$RUNNER_TEMP/Magisk.apk"
+          timeout 1200 "$RUNNER_TEMP/avdroot" root FixTest --yes --magisk "$RUNNER_TEMP/Magisk.apk" --timeout 10m --emulator-args "-port 5554 -no-window -no-audio -no-snapshot -no-metrics -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4"
           adb shell su -c 'id; magisk -v'
           adb shell su -c id | grep -q 'uid=0'
       - name: Run actual Magisk installation and reboot checks
